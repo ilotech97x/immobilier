@@ -585,19 +585,34 @@ async function pageLogement(id) {
 
     if (sej) {
     const f = $('#fResa'); let decal = 0;
+    let saisonSeq = 0;   // total saisonnier : la base (prix_sejour) reste la référence, une saisie plus récente prime
     const maj = () => {
       const d = Object.fromEntries(new FormData(f));
       if (d.debut) f.fin.min = plus(d.debut, l.min_nuits);
-      const nn = d.debut && d.fin ? nuits(d.debut, d.fin) : 0, total = l.prix_nuit * nn + Number(l.menage);
+      const nn = d.debut && d.fin ? nuits(d.debut, d.fin) : 0;
+      const base = l.prix_nuit * nn + Number(l.menage);
       const ex = Math.max(l.min_nuits, 3), exTotal = l.prix_nuit * ex + Number(l.menage || 0);
-      $('#calcul').innerHTML = nn > 0 ? `<div><span>${eur(l.prix_nuit)} × ${nn} nuit${s_(nn)}</span><span>${eur(l.prix_nuit * nn)}</span></div>
-        ${l.menage > 0 ? `<div><span>Ménage (une seule fois)</span><span>${eur(l.menage)}</span></div>` : '<div><span>Ménage</span><span>Compris</span></div>'}<div class="tot"><span>Total du séjour</span><span>${eur(total)}</span></div>
-        <div class="moy"><span>Soit en moyenne par nuit, ménage compris</span><span>${eur(total / nn)}</span></div>
-        <div class="muted petit">Taxe de séjour de la commune en plus, le cas échéant.</div>
-        ${nn < l.min_nuits ? `<div style="color:var(--ko)">Séjour minimum : ${l.min_nuits} nuits</div>` : ''}` : `<p class="prix-sejour" style="margin:0">Exemple pour ${ex} nuit${s_(ex)} : <b>${eur(exTotal)}</b>${l.menage > 0 ? `, dont ${eur(l.menage)} de ménage` : ', ménage compris'}.
-        <span class="muted">Choisissez vos dates pour le total exact (taxe de séjour en plus, le cas échéant).</span></p>`;
+      const afficher = (total, saison) => {
+        $('#calcul').innerHTML = nn > 0 ? `<div><span>${eur(l.prix_nuit)} × ${nn} nuit${s_(nn)}</span><span>${eur(l.prix_nuit * nn)}</span></div>
+          ${saison ? `<div><span>Tarif de saison</span><span>${saison > 0 ? '+' : ''}${eur(saison)}</span></div>` : ''}
+          ${l.menage > 0 ? `<div><span>Ménage (une seule fois)</span><span>${eur(l.menage)}</span></div>` : '<div><span>Ménage</span><span>Compris</span></div>'}<div class="tot"><span>Total du séjour</span><span>${eur(total)}</span></div>
+          <div class="moy"><span>Soit en moyenne par nuit, ménage compris</span><span>${eur(total / nn)}</span></div>
+          <div class="muted petit">Taxe de séjour de la commune en plus, le cas échéant.</div>
+          ${nn < l.min_nuits ? `<div style="color:var(--ko)">Séjour minimum : ${l.min_nuits} nuits</div>` : ''}` : `<p class="prix-sejour" style="margin:0">Exemple pour ${ex} nuit${s_(ex)} : <b>${eur(exTotal)}</b>${l.menage > 0 ? `, dont ${eur(l.menage)} de ménage` : ', ménage compris'}.
+          <span class="muted">Choisissez vos dates pour le total exact (taxe de séjour en plus, le cas échéant).</span></p>`;
+        $('#barreDates').textContent = nn > 0 ? `${jour(d.debut)} → ${jour(d.fin)} · ${eur(total)}` : 'Ajoutez vos dates';
+      };
+      afficher(base, 0);
       $('#cal').innerHTML = calendrier(prises, d.debut, d.fin, decal);
-      $('#barreDates').textContent = nn > 0 ? `${jour(d.debut)} → ${jour(d.fin)} · ${eur(total)}` : 'Ajoutez vos dates';
+      if (nn > 0 && PRET) {
+        const seq = ++saisonSeq;
+        sb.rpc('prix_sejour', { lid: id, debut: d.debut, fin: d.fin }).then(r => {
+          if (seq !== saisonSeq || r.error || r.data == null) return;
+          const total = Number(r.data);
+          const saison = Math.round((total - base) * 100) / 100;
+          if (saison) afficher(total, saison);
+        }).catch(() => { /* la base reste la référence : l’estimation au prix de base reste affichée */ });
+      }
     };
     f.addEventListener('input', maj); maj();
     $('#cal').addEventListener('click', e => { const b = e.target.closest('[data-cal]'); if (!b) return; decal = Math.max(0, Math.min(10, decal + Number(b.dataset.cal) * 2)); maj(); $(`#cal [data-cal="${b.dataset.cal}"]`)?.focus(); });
