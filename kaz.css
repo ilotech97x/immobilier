@@ -611,7 +611,8 @@ html[data-sens=onglet]::view-transition-new(root){animation:vt-montre .18s ease 
 .antilles{display:grid;gap:8px}
 .ant{display:flex;gap:10px;align-items:flex-start}
 .ant:not(.ok){color:var(--doux)}
-@media (min-width:1100px){
+/* 27/11 : la colonne de filtres à gauche est remplacée par la barre du haut et la fenêtre « Plus de filtres » (recherche.js, COLONNE_FILTRES) : ces règles ne s’appliquent plus */
+@media (min-width:99999px){
   .rech-corps{grid-template-columns:300px minmax(0,1fr) minmax(0,1fr)}
   dialog.feuille-filtres[open]{display:block;position:sticky;inset:auto;top:calc(var(--haut) + var(--barre, 112px));width:auto;max-width:none;height:calc(100dvh - var(--haut) - var(--barre, 112px));max-height:none;margin:0;border-radius:0;box-shadow:none;border-right:1px solid var(--ligne);background:var(--fond)}
   .feuille-filtres form{height:100%}
@@ -622,14 +623,14 @@ html[data-sens=onglet]::view-transition-new(root){animation:vt-montre .18s ease 
   .feuille-filtres .budget{grid-template-columns:1fr}
   #ouvrirFiltres{display:none}
 }
-@media (min-width:1100px){
+@media (min-width:99999px){
   .feuille-filtres .groupe{padding:12px 0 6px}
   .feuille-filtres .groupe legend{margin-bottom:6px}
   .feuille-filtres .choix{gap:6px}
   .feuille-filtres .choix label > span{min-height:34px;padding:5px 11px;font-size:13px}
 }
 .budget select{border:1px solid var(--ligne2);border-radius:var(--rc);padding:10px 12px;font-size:16px;background:#fff;width:100%;min-width:0}
-@media (min-width:1100px){
+@media (min-width:99999px){
   .feuille-filtres .feuille-pied{gap:8px;flex-wrap:nowrap}
   .feuille-filtres .feuille-pied .lien{white-space:nowrap}
   .feuille-filtres .feuille-pied .btn{white-space:nowrap;padding:10px 14px;font-size:15px}
@@ -696,3 +697,71 @@ table.comp .loc-total{font-weight:800;color:var(--encre)}
 .coquille{display:none}
 .p-accueil .coquille{display:block}
 .sans-loc .onglet-loc{display:none}
+
+/* ---------------------------------------------------------------- recherche : barre du haut façon agence (27/11) */
+.rech-l2{flex-direction:column;align-items:stretch;gap:8px;overflow:visible;padding-bottom:0}
+.bh-ligne{display:flex;gap:8px;align-items:center;min-width:0}
+.bh-chips{overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.bh-chips::-webkit-scrollbar{display:none}
+.bh-mode{display:inline-flex;flex:none;border:1px solid var(--ligne2);border-radius:99px;background:var(--surface);padding:3px;box-shadow:var(--ombre)}
+.seg-b{border:0;background:none;border-radius:99px;padding:7px 16px;min-height:40px;font:700 14px var(--sans);color:var(--encre);cursor:pointer;white-space:nowrap}
+.seg-b:hover{background:var(--vert-clair)}
+.seg-b[aria-pressed="true"]{background:var(--vert);color:#fff}
+.seg-b:focus-visible{outline:3px solid var(--or-vif);outline-offset:1px}
+.bh-champs{display:flex;gap:8px;flex:1;min-width:0}
+.bh-f{display:block;flex:1 1 0;min-width:96px}
+.bh-f.bh-n{flex:.7 1 0;min-width:84px}
+.bh-f select,.bh-f input{width:100%;height:46px;border:1px solid var(--ligne2);border-radius:var(--rc);background:var(--surface);padding:0 10px;font:600 14px var(--sans);color:var(--encre);min-width:0}
+.bh-f input::placeholder{color:var(--doux);font-weight:600}
+.bh-f select:focus-visible,.bh-f input:focus-visible{outline:3px solid var(--or-vif);outline-offset:1px}
+.bh-plus{flex:none}
+.bh-plus .puce{min-height:46px;border-color:var(--encre);font-weight:700}
+.res-prix-haut{margin:0;padding:0;font-size:15px}
+.res-prix-haut b{font-size:23px;letter-spacing:-.3px}
+.res-specs{color:var(--texte);font-weight:600}
+.badge-demo{position:absolute;left:10px;top:10px;z-index:2;background:var(--or-vif);color:var(--encre);font:800 12px/1 var(--sans);padding:6px 10px;border-radius:99px;box-shadow:0 2px 6px rgba(18,38,31,.25);pointer-events:none}
+.demo-bandeau{margin:0 0 12px;padding:10px 14px;border-radius:var(--rc);background:var(--or-clair);color:var(--encre);font-size:14px;border:1px solid var(--or-vif)}
+.demo-bandeau a{font-weight:700;color:var(--vert);white-space:nowrap}
+.pm.pm-c{min-width:40px;height:40px;padding:0 8px;justify-content:center;border-radius:99px;background:var(--vert);color:#fff;border:2px solid #fff;font-size:15px}
+.pm-ic:hover .pm.pm-c,.pm-ic:focus .pm.pm-c,.pm.pm-c.actif{background:var(--or-vif);color:var(--encre)}
+.pm.demo{border-style:dotted}
+@media (min-width:1200px){.bh-haut{flex-wrap:nowrap}}
+@media (max-width:1023px){.rech-barre{position:static}}
+@media (max-width:1199px){
+  .bh-haut{flex-wrap:wrap}
+  .bh-champs{flex:1 1 100%;order:3;overflow-x:auto;scrollbar-width:none}
+  .bh-champs::-webkit-scrollbar{display:none}
+  .bh-f{flex:none;min-width:118px}
+  .bh-f.bh-n{flex:none;min-width:96px}
+  .bh-mode{flex:1 1 auto;min-width:0}
+  .seg-b{flex:1;padding:7px 8px;font-size:13px}
+  .bh-plus{margin-left:auto}
+  .bh-plus .puce{padding:6px 12px}
+}
+.seg-b .cnt{font-style:normal;font-weight:600;font-size:12px;margin-left:6px;opacity:.75}
+.seg-b:disabled{opacity:.45;cursor:default}
+/* ordinateur : la phrase de recherche et le lieu / les dates sur une seule ligne, pour laisser la place à la carte */
+@media (min-width:1100px){
+  .rech-barre .wrap{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 20px}
+  .intel-rech{flex:0 0 28%;min-width:0}
+  .rech-l1{flex:1 1 0;min-width:0}
+  .rech-form label{padding:3px 10px}
+  .rech-l2{flex:1 1 100%;gap:6px}
+  .bh-f select,.bh-f input{height:42px}
+  .bh-plus .puce{min-height:42px}
+  .rech-l2 .puce{min-height:34px;padding:4px 12px}
+  .seg-b{min-height:36px}
+}
+.seg-c{display:none}
+@media (max-width:700px){
+  .seg-l{display:none}.seg-c{display:inline}
+  .plus-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .bh-plus .puce{min-width:46px;justify-content:center;padding:6px 10px}
+}
+.bh-champs > .bh-f:first-child{flex:1.5 1 0;min-width:150px}
+.bh-f,.bh-plus .puce{position:relative}   /* les libellés « sr » (cachés) restent dans leur champ : sinon ils élargissent la page sur téléphone */
+.bh-f.bh-n{min-width:100px}
+/* un seul champ de lieu : la liste « Commune » de la barre du haut (le territoire se choisit par les boutons au-dessus de la liste) ; Où et Ville restent dans la page mais cachés */
+.rech-form label:has([name=territoire]),.rech-form label:has([name=commune]){display:none}
+.rech-form{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:1023px){.rech-ouvert .rech-form label:first-child{grid-column:auto}.rech-ouvert .rech-form label:last-child{grid-column:1/3}}

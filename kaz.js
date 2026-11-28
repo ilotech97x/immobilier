@@ -15,7 +15,8 @@ const WA = '596696482678';
 
 // ---------------------------------------------------------------- référentiels
 // territoires, villes, fuseaux et indicatifs : commun/territoires.js (chargé avant ce fichier)
-const TYPES = { villa: 'Villa', maison: 'Maison créole', appartement: 'Appartement', studio: 'Studio', gite: 'Gîte', bungalow: 'Bungalow' };
+const TYPES = { villa: 'Villa', maison: 'Maison créole', appartement: 'Appartement', studio: 'Studio', gite: 'Gîte', bungalow: 'Bungalow', terrain: 'Terrain' };
+const TYPES_SEJOUR = Object.fromEntries(Object.entries(TYPES).filter(([k]) => k !== 'terrain'));   // formulaire d'un séjour : pas de terrain
 const EQUIP = [['wifi', '📶', 'Wi-Fi'], ['clim', '❄️', 'Climatisation'], ['piscine', '🏊', 'Piscine'], ['vue_mer', '🌊', 'Vue mer'], ['plage', '🏖️', 'Plage à pied'],
   ['parking', '🚗', 'Parking'], ['cuisine', '🍳', 'Cuisine équipée'], ['lave_linge', '🧺', 'Lave-linge'], ['jardin', '🌴', 'Jardin'], ['terrasse', '☀️', 'Terrasse'],
   ['starlink', '🛰️', 'Internet Starlink'], ['serrure', '🔐', 'Arrivée autonome'], ['citerne', '💧', 'Citerne d’eau'], ['groupe', '⚡', 'Groupe électrogène'],
@@ -139,7 +140,7 @@ const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString
 const auj = () => iso(new Date());
 const plus = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return iso(x); };
 const nuits = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
-const photo = p => !p ? '' : /^https:\/\//.test(p) ? p : PRET ? sb.storage.from('photos').getPublicUrl(p).data.publicUrl : '';
+const photo = p => !p ? '' : /^(https:\/\/|medias\/)/.test(p) ? p : PRET ? sb.storage.from('photos').getPublicUrl(p).data.publicUrl : '';
 const tag = ([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`;
 const initiale = p => esc(((p?.prenom || '?')[0] || '?').toUpperCase());
 const wa = (tel, txt) => `https://wa.me/${telInternational(tel || WA) || WA}?text=${encodeURIComponent(txt)}`;
@@ -323,7 +324,7 @@ document.addEventListener('click', async ev => {
 // ---------------------------------------------------------------- accueil
 const RAPIDES = [['eq=vue_mer', '🌊', 'Vue mer'], ['eq=piscine', '🏊', 'Piscine'], ['eq=plage', '🏖️', 'Plage à pied'], ['types=villa', '🏡', 'Villas'], ['types=gite', '🌿', 'Gîtes'],
   ['types=appartement', '🏢', 'Appartements'], ['types=bungalow', '🛖', 'Bungalows'], ['eq=starlink', '🛰️', 'Starlink'], ['eq=animaux', '🐾', 'Animaux acceptés'], ['eq=pmr', '♿', 'Accessible PMR']];
-const ONGLETS = on => `<nav class="onglets" aria-label="Kaz An Nou">${[['#/', '🏝️ Séjours'], ...(LOC_ON ? [['#/location', '🔑 Location']] : []), ['#/services', '🧹 Services maison'], ['#/proprietaires', '🔑 Propriétaires'], ['#/retour', '✈️ Retour au pays']]
+const ONGLETS = on => `<nav class="onglets" aria-label="Kaz An Nou">${[['#/', '🏝️ Séjours'], ...(VENTE_ON ? [['#/recherche?formule=vente', '🏠 Acheter']] : []), ...(LOC_ON ? [['#/location', '🔑 Location']] : []), ['#/services', '🧹 Services maison'], ['#/proprietaires', '🔑 Propriétaires'], ['#/retour', '✈️ Retour au pays']]
   .map(([h, t]) => `<a href="${h}" ${h === on ? 'class="on" aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 function barreRecherche(p = {}) {
   const t = p.territoire ?? 'Martinique';
@@ -383,7 +384,7 @@ async function pageAccueil() {
   const copie = KazIntel.copieLire('accueil');
   if (copie?.liste?.length && $('#liste')) { const el = $('#liste'); el.removeAttribute('aria-busy'); el.className = 'grille'; el.innerHTML = copie.liste.map((x, i) => carteLogement(x, copie.notes, false, '', i < 2)).join(''); }
   try {
-    const l = await q(LOC_ON ? sb.from('logements').select('*').eq('statut', 'publie').neq('formule', 'location').order('created_at', { ascending: false }).limit(8) : sb.from('logements').select('*').eq('statut', 'publie').order('created_at', { ascending: false }).limit(8)), n = await notesDe(l.map(x => x.id));
+    const l = await q(LOC_ON ? sb.from('logements').select('*').eq('statut', 'publie').in('formule', ['sejour', 'les_deux']).order('created_at', { ascending: false }).limit(8) : sb.from('logements').select('*').eq('statut', 'publie').order('created_at', { ascending: false }).limit(8)), n = await notesDe(l.map(x => x.id));
     const el = $('#liste'); if (!el) return;
     KazIntel.copieEcrire('accueil', { liste: l.map(KazIntel.allegee), notes: n });
     const signe = (ls, nn) => JSON.stringify([ls.map(x => [x.id, x.updated_at]), nn]);
@@ -472,7 +473,7 @@ function blocEmplacement(l) {
 }
 const MOTIFS_SIG = { faux: 'Annonce fausse ou trompeuse', arnaque: 'Arnaque ou demande de paiement suspecte', illegal: 'Contenu illégal', danger: 'Logement dangereux ou insalubre',
   harcelement: 'Harcèlement ou propos insultants', choquant: 'Contenu choquant', droits: 'Photos ou textes copiés (droits d’auteur)', autre: 'Autre motif' };
-// « Signaler » (règlement européen sur les services numériques) : commun/signalements.sql, traité dans le Control Panel
+// « Signaler » (règlement européen sur les services numériques) : commun/signalements.sql, traité dans ILO Central
 function signalerLogement(l) {
   if (!exigeCompte()) return;
   const d = document.createElement('dialog'); d.className = 'feuille'; d.setAttribute('aria-labelledby', 'tSig');
@@ -506,7 +507,7 @@ function pointsForts(l) {
   const p = [];
   [['vue_mer', '🌊 Vue mer'], ['plage', '🏖️ Plage à pied'], ['piscine', '🏊 Piscine'], ['citerne', '💧 Citerne d’eau'], ['groupe', '⚡ Groupe électrogène'], ['starlink', '🛰️ Internet Starlink'], ['serrure', '🔐 Arrivée autonome'], ['clim', '❄️ Climatisation']]
     .forEach(([k, t]) => { if ((l.equipements || []).includes(k)) p.push(t); });
-  if (l.voyageurs >= 6 && l.formule !== 'location') p.push(`👨‍👩‍👧‍👦 Pour ${l.voyageurs} voyageurs`);
+  if (l.voyageurs >= 6 && !['location', 'vente'].includes(l.formule)) p.push(`👨‍👩‍👧‍👦 Pour ${l.voyageurs} voyageurs`);
   return p.slice(0, 5).length ? `<p class="forts" aria-label="Points forts">${p.slice(0, 5).map(x => `<span class="tag">${x}</span>`).join('')}</p>` : '';
 }
 async function pageLogement(id) {
@@ -528,8 +529,10 @@ async function pageLogement(id) {
     ficheLocation = locSeule(l); nav(); vusAjouter(l.id);
     const faits = [['maison', esc(TYPES[l.type] || 'Logement')], ['voyageurs', `${l.voyageurs} voyageur${s_(l.voyageurs)}`], ['lit', `${l.chambres ? `${l.chambres} chambre${s_(l.chambres)}` : 'Pièce unique'} · ${l.lits} lit${s_(l.lits)}`],
       ['bain', `${l.sdb} salle${s_(l.sdb)} d’eau`], ['lune', `${l.min_nuits} nuit${s_(l.min_nuits)} minimum`]];
-    if (!sej) { faits.length = 0; faits.push(['maison', esc(TYPES[l.type] || 'Logement')], ['lit', `${l.chambres ? `${l.chambres} chambre${s_(l.chambres)}` : 'Pièce unique'} · ${l.lits} lit${s_(l.lits)}`], ['bain', `${l.sdb} salle${s_(l.sdb)} d’eau`]); }
-    const savoir = !sej ? [['🔑', 'Visite sur demande : le propriétaire répond, puis vous convenez ensemble d’un rendez-vous.'], ['🧾', 'Aucun frais d’agence ni de dossier : l’annonce est gratuite et IloTech ne perçoit aucune commission sur la location.'],
+    if (locVente(l)) { faits.length = 0; faits.push(['maison', esc(TYPES[l.type] || 'Logement')]); if (l.pieces) faits.push(['lit', `${l.pieces} pièce${s_(l.pieces)}${l.chambres ? ` · ${l.chambres} chambre${s_(l.chambres)}` : ''}`]); if (l.surface_m2) faits.push(['maison', `${String(l.surface_m2).replace('.', ',').replace(/,0$/, '')} m² habitables`]); if (l.terrain_m2) faits.push(['zone', `terrain de ${String(l.terrain_m2).replace('.', ',').replace(/,0$/, '')} m²`]); }
+    else if (!sej) { faits.length = 0; faits.push(['maison', esc(TYPES[l.type] || 'Logement')], ['lit', `${l.chambres ? `${l.chambres} chambre${s_(l.chambres)}` : 'Pièce unique'} · ${l.lits} lit${s_(l.lits)}`], ['bain', `${l.sdb} salle${s_(l.sdb)} d’eau`]); }
+    const savoir = locVente(l) ? [['🔑', 'Visite sur demande : le vendeur répond, puis vous convenez ensemble d’un rendez-vous.'], ['🧾', 'Annonce gratuite : IloTech met en relation et ne perçoit aucune commission sur la vente.'],
+      ['⚠️', 'Ne versez jamais d’argent avant d’avoir visité le bien et fait vérifier les papiers par un notaire.']] : !sej ? [['🔑', 'Visite sur demande : le propriétaire répond, puis vous convenez ensemble d’un rendez-vous.'], ['🧾', 'Aucun frais d’agence ni de dossier : l’annonce est gratuite et IloTech ne perçoit aucune commission sur la location.'],
       ['⚠️', 'Ne versez jamais d’argent avant d’avoir visité le logement et signé le bail.']] : [['🕒', `Arrivée ${esc(l.arrivee ? 'à partir de ' + l.arrivee : 'à convenir')} · départ ${esc(l.depart ? 'avant ' + l.depart : 'à convenir')}`],
       ['🔁', l.annulation && ANNULATION[l.annulation] ? `<b>Annulation ${ANNULATION[l.annulation][0].toLowerCase()}</b> : ${ANNULATION[l.annulation][1]} Passé ce délai, l’hôte peut vous demander tout ou partie du prix convenu.` : 'Conditions d’annulation : à convenir avec l’hôte avant qu’il confirme.'],
       ['💶', 'Paiement directement à l’hôte, après sa confirmation. La taxe de séjour de la commune peut s’ajouter : l’hôte la collecte.'],
@@ -825,7 +828,7 @@ function pageNouveauMdp() {
     try {
       await q(sb.auth.updateUser({ password: e.target.mdp.value })); history.replaceState(null, '', location.pathname + '#/compte');
       vue(`<div class="wrap"><div class="carte-f" id="mdpChange"><h1>Mot de passe changé</h1><p>Il sert dans toutes les applis, avec le même email :</p>
-        <div class="actions"><a class="btn btn-p" href="#/compte">Mon compte</a><a class="btn" href="https://ilo-tech.com/woulib/">Woulib</a><a class="btn" href="https://ilo-tech.com/control/">Control Panel</a>
+        <div class="actions"><a class="btn btn-p" href="#/compte">Mon compte</a><a class="btn" href="https://ilo-tech.com/woulib/">Woulib</a><a class="btn" href="https://ilo-tech.com/control/">ILO Central</a>
         <a class="btn" href="https://ilo-tech.com/pass/">EventPass</a><a class="btn" href="https://ilo-tech.com/nexora/">NEXORA</a></div></div></div>`);
     }
     catch (err) { toast(erreur(err), true); }
@@ -1040,7 +1043,7 @@ async function formLogement(c, id) {
   c.innerHTML = `<a href="#/compte/logements" class="petit">← Mes logements</a><h1>${id ? 'Modifier le logement' : 'Nouveau logement'}</h1>
     <form class="f" id="fLog" style="max-width:760px">
       <label>Titre de l’annonce<input name="titre" required minlength="3" maxlength="120" value="${esc(l.titre)}" placeholder="ex. Villa créole vue mer avec piscine"></label>
-      <div class="ligne2"><label>Type<select name="type">${opts(TYPES, l.type)}</select></label><label>Quartier <span class="aide">(facultatif)</span><input name="quartier" maxlength="80" value="${esc(l.quartier || '')}"></label></div>
+      <div class="ligne2"><label>Type<select name="type">${opts(TYPES_SEJOUR, l.type)}</select></label><label>Quartier <span class="aide">(facultatif)</span><input name="quartier" maxlength="80" value="${esc(l.quartier || '')}"></label></div>
       <div class="ligne2">${champsLieu(l.territoire, l.commune, 'villesL')}</div>
       <div class="ligne3"><label>Voyageurs max<input type="number" name="voyageurs" min="1" max="40" value="${l.voyageurs}"></label><label>Chambres<input type="number" name="chambres" min="0" max="30" value="${l.chambres}"></label><label>Lits<input type="number" name="lits" min="0" max="60" value="${l.lits}"></label></div>
       ${LOC ? locChampsForm(l) : ''}
@@ -1402,6 +1405,7 @@ async function rendre() {
     if (connu === '1' || connu === '0') { LOC_ON = connu === '1'; locInstallee().then(on => { if (on !== (connu === '1')) { nav(); rendre(); } }); }   // réponse gardée d'une visite précédente : on ne l'attend pas
     else await Promise.race([locInstallee(), new Promise(r => setTimeout(r, 1500))]);
   }
+  venteInstallee().catch(() => {});   // recherche2.sql : « Acheter » apparaît dès la page suivante
   rendre();
 })();
 

@@ -8,17 +8,18 @@ const ST_LOC = { demande: ['att', 'En attente'], acceptee: ['ok', 'Acceptée'], 
 const LOC_FORMULES = { sejour: 'Séjours (à la nuit)', location: 'Location (au mois ou à l’année)', les_deux: 'Séjours et location' };
 const LOC_CLASSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const locEstLocation = l => LOC_ON && !!l && !!l.formule && l.formule !== 'sejour';
-const locSeule = l => LOC_ON && !!l && l.formule === 'location';
+const locSeule = l => LOC_ON && !!l && (l.formule === 'location' || l.formule === 'vente');   // ni l'une ni l'autre ne se réserve à la nuit
+const locVente = l => !!l && l.formule === 'vente';   // recherche2.sql : annonce à vendre
 const locSejour = l => !locSeule(l);
 
 // loyer d'une annonce : « 850 € / mois charges comprises » ou « 850 € / mois + 60 € de charges »
-const locPrix = l => `<b>${eur(l.loyer_mois)}</b> <span class="muted">/ mois ${Number(l.charges_mois) > 0 ? '+ ' + eur(l.charges_mois) + ' de charges' : 'charges comprises'}</span>`;
+const locPrix = l => locVente(l) ? `<b>${eur(l.prix_vente)}</b>` : `<b>${eur(l.loyer_mois)}</b> <span class="muted">/ mois ${Number(l.charges_mois) > 0 ? '+ ' + eur(l.charges_mois) + ' de charges' : 'charges comprises'}</span>`;
 const locTexteClasse = c => c === 'nc' ? 'Non soumis' : c;
 const locPastille = (nom, c) => c ? `<span class="dpe dpe-${c === 'nc' ? 'nc' : c}" title="${nom} : ${locTexteClasse(c)}">${nom} ${locTexteClasse(c)}</span>` : '';
 const locDuree = l => l.duree_min_mois && l.duree_max_mois ? `de ${l.duree_min_mois} à ${l.duree_max_mois} mois` : l.duree_min_mois ? `${l.duree_min_mois} mois minimum` : l.duree_max_mois ? `${l.duree_max_mois} mois maximum` : 'à convenir avec le propriétaire';
 const locDispo = l => !l.dispo_le || j10(l.dispo_le) <= auj() ? 'Disponible maintenant' : 'Disponible le ' + jourLong(l.dispo_le);
 // résumé d'une ligne (liste du propriétaire, validation par l'administration)
-const locResume = l => locEstLocation(l) ? `${l.loyer_mois ? eur(l.loyer_mois) + ' / mois' : 'loyer à préciser'}${l.formule === 'les_deux' && l.prix_nuit ? ' · ' + eur(l.prix_nuit) + ' / nuit' : ''}` : `${eur(l.prix_nuit)} / nuit`;
+const locResume = l => locVente(l) ? `${eur(l.prix_vente)} (vente)` : locEstLocation(l) ? `${l.loyer_mois ? eur(l.loyer_mois) + ' / mois' : 'loyer à préciser'}${l.formule === 'les_deux' && l.prix_nuit ? ' · ' + eur(l.prix_nuit) + ' / nuit' : ''}` : `${eur(l.prix_nuit)} / nuit`;
 
 // partie prix et détails d'une carte de logement (liste, accueil, favoris). ctx = 'location' : la page Location montre le loyer d'abord.
 function locCartePrix(l, ctx) {
@@ -26,7 +27,7 @@ function locCartePrix(l, ctx) {
   const loc = `<div class="prix loc-prix">${locPrix(l)}</div>`;
   const surf = [l.surface_m2 ? `${String(l.surface_m2).replace('.', ',').replace(/,0$/, '')} m²` : '', l.meuble === true ? 'Meublé' : l.meuble === false ? 'Vide' : ''].filter(Boolean).join(' · ');
   const det = `<div class="muted petit">${esc(TYPES[l.type] || '')} · ${l.chambres} ch.${surf ? ' · ' + surf : ''}</div><div class="loc-dpe">${locPastille('DPE', l.dpe)}</div>`;
-  if (l.formule === 'location') return { det, prix: loc };
+  if (l.formule === 'location' || locVente(l)) return { det, prix: loc };
   if (ctx === 'location') return { det, prix: loc };
   return { det: null, prix: `<div class="prix"><b>${eur(l.prix_nuit)}</b> <span class="muted">/ nuit</span> <span class="tag loc-aussi">Aussi en location</span></div>` };
 }
@@ -79,7 +80,21 @@ async function pageLocation() {
 }
 
 // ---------------------------------------------------------------- fiche : bloc « Location », colonne de droite, formulaire du bas
+function venteBloc(l) {
+  const ligne = (t, v) => `<div><dt>${t}</dt><dd>${v}</dd></div>`, m2 = v => String(v).replace('.', ',').replace(/,0$/, '') + ' m²';
+  return `<section id="location" class="bloc loc-bloc"><h2>${l.type === 'terrain' ? 'Terrain à vendre' : 'À vendre'}</h2>
+    <dl class="loc-grille">
+      ${ligne('Prix de vente', `<b>${eur(l.prix_vente)}</b>`)}
+      ${l.pieces ? ligne('Pièces', `${l.pieces} pièce${s_(l.pieces)}`) : ''}
+      ${l.surface_m2 ? ligne('Surface habitable', m2(l.surface_m2)) : ''}
+      ${l.terrain_m2 ? ligne('Terrain', m2(l.terrain_m2)) : ''}
+      ${l.type !== 'terrain' ? ligne('Performance énergétique', `${locPastille('DPE', l.dpe)} ${locPastille('GES', l.ges)}`) : ''}
+    </dl>
+    <p class="petit muted">Annonce déposée par son propriétaire : IloTech met en relation et ne vend pas le bien. Ne versez jamais d’argent avant d’avoir visité et vérifié les papiers chez un notaire.</p>
+    <p><button type="button" class="btn btn-p" data-loc-visite>Demander une visite</button> <span id="locEtat" class="petit"></span></p></section>`;
+}
 function locBloc(l) {
+  if (locVente(l)) return venteBloc(l);
   const ligne = (t, v) => `<div><dt>${t}</dt><dd>${v}</dd></div>`;
   return `<section id="location" class="bloc loc-bloc"><h2>Location ${l.meuble === true ? 'meublée' : l.meuble === false ? 'vide' : ''}</h2>
     <dl class="loc-grille">
@@ -97,12 +112,16 @@ function locBloc(l) {
     <p><button type="button" class="btn btn-p" data-loc-visite>Demander une visite</button> <span id="locEtat" class="petit"></span></p></section>`;
 }
 // colonne de droite d'une location seule (à la place de la réservation à la nuit)
-const locAside = l => `<aside class="loc-aside" id="locAside" aria-labelledby="locAsideT"><div class="resa-tete"><div><span class="p">${eur(l.loyer_mois)}</span> <span class="muted">/ mois</span></div></div>
+const locAside = l => locVente(l) ? `<aside class="loc-aside" id="locAside" aria-labelledby="locAsideT"><div class="resa-tete"><div><span class="p">${eur(l.prix_vente)}</span></div></div>
+  <h2 id="locAsideT" class="sr">Demander une visite</h2>
+  <p class="petit muted" style="margin:6px 0 12px">${l.surface_m2 ? String(l.surface_m2).replace('.', ',').replace(/,0$/, '') + ' m² · ' : ''}${l.pieces ? l.pieces + ' pièce' + s_(l.pieces) : esc(TYPES[l.type] || '')}</p>
+  <button type="button" class="btn btn-p" style="width:100%" data-loc-visite>Demander une visite</button>
+  <ul class="rassure"><li>${ico('check')} Gratuit : aucun frais pour l’acheteur sur Kaz An Nou.</li><li>${ico('check')} Le vendeur vous répond ; votre téléphone ne lui est transmis que s’il accepte.</li></ul></aside>` : `<aside class="loc-aside" id="locAside" aria-labelledby="locAsideT"><div class="resa-tete"><div><span class="p">${eur(l.loyer_mois)}</span> <span class="muted">/ mois</span></div></div>
   <h2 id="locAsideT" class="sr">Demander une visite</h2>
   <p class="petit muted" style="margin:6px 0 12px">${Number(l.charges_mois) > 0 ? '+ ' + eur(l.charges_mois) + ' de charges' : 'Charges comprises'} · ${l.meuble ? 'meublé' : 'vide'} · ${locDispo(l).toLowerCase()}</p>
   <button type="button" class="btn btn-p" style="width:100%" data-loc-visite>Demander une visite</button>
   <ul class="rassure"><li>${ico('check')} Gratuit : aucun frais pour le locataire, aucun honoraire.</li><li>${ico('check')} Le propriétaire vous répond ; votre téléphone ne lui est transmis que s’il accepte.</li></ul></aside>`;
-const locBarre = l => `<div class="barre-resa"><div><b>${eur(l.loyer_mois)}</b> <span class="muted">/ mois</span><small>${Number(l.charges_mois) > 0 ? '+ ' + eur(l.charges_mois) + ' de charges' : 'Charges comprises'}</small></div><button type="button" class="btn btn-p" data-loc-visite>Demander une visite</button></div>`;
+const locBarre = l => locVente(l) ? `<div class="barre-resa"><div><b>${eur(l.prix_vente)}</b><small>${esc(TYPES[l.type] || 'À vendre')}</small></div><button type="button" class="btn btn-p" data-loc-visite>Demander une visite</button></div>` : `<div class="barre-resa"><div><b>${eur(l.loyer_mois)}</b> <span class="muted">/ mois</span><small>${Number(l.charges_mois) > 0 ? '+ ' + eur(l.charges_mois) + ' de charges' : 'Charges comprises'}</small></div><button type="button" class="btn btn-p" data-loc-visite>Demander une visite</button></div>`;
 
 function locFeuilleVisite(l, hote) {
   document.getElementById('dLocVisite')?.remove();

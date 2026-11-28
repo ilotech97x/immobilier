@@ -28,7 +28,7 @@ const KazIntel = (() => {
   const pad = n => String(n).padStart(2, '0');
 
   // ---------------------------------------------------------------- vocabulaire : ce que la phrase peut dire
-  const TYPES_RE = [['villa', 'villas?'], ['maison', 'maisons?(?: creoles?)?'], ['appartement', 'appartements?|apparts?|appts?'], ['studio', 'studios?'], ['gite', 'gites?'], ['bungalow', 'bungalows?']];
+  const TYPES_RE = [['villa', 'villas?'], ['maison', 'maisons?(?: creoles?)?'], ['appartement', 'appartements?|apparts?|appts?'], ['studio', 'studios?'], ['gite', 'gites?'], ['bungalow', 'bungalows?'], ['terrain', 'terrains?']];
   const EQ_RE = [['piscine', 'piscines?'], ['vue_mer', 'vue (?:sur )?(?:la |l )?(?:mer|ocean)|face (?:a )?(?:la )?mer'], ['plage', 'plages?|pieds dans l eau'],
     ['citerne', 'citernes?|reserve d eau'], ['groupe', 'groupe electrogene|groupe elec|generateur'], ['clim', 'clim|climatisation|climatise(?:e)?s?'],
     ['animaux', 'animaux|animal|chiens?|chats?'], ['pmr', 'pmr|handicap(?:e|es)?|fauteuil roulant|mobilite reduite|accessible'], ['wifi', 'wifi|wi fi|internet'],

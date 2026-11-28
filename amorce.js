@@ -8,6 +8,12 @@
   var h = location.hash, e = document.documentElement;
   if (!h || h === '#' || h === '#/') e.className += ' p-accueil';
   try { if (localStorage.getItem('kazLoc') === '0') e.className += ' sans-loc'; } catch (x) { /* stockage indisponible */ }
+  // feuille complète : téléchargée sans bloquer le premier affichage (media="print"), appliquée dès qu'elle est prête
+  var feuille = document.querySelector('link[data-cc]');
+  if (feuille) {
+    var appliquer = function () { feuille.media = 'all'; };
+    if (feuille.sheet) appliquer(); else feuille.addEventListener('load', appliquer);
+  }
   function lancer() {
     Array.prototype.forEach.call(document.querySelectorAll('script[type="x-kaz"]'), function (v) {
       var s = document.createElement('script'); s.src = v.getAttribute('src'); s.async = false; document.head.appendChild(s);   // async = false : l'ordre est gardé
