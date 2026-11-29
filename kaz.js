@@ -828,7 +828,7 @@ function pageNouveauMdp() {
     try {
       await q(sb.auth.updateUser({ password: e.target.mdp.value })); history.replaceState(null, '', location.pathname + '#/compte');
       vue(`<div class="wrap"><div class="carte-f" id="mdpChange"><h1>Mot de passe changé</h1><p>Il sert dans toutes les applis, avec le même email :</p>
-        <div class="actions"><a class="btn btn-p" href="#/compte">Mon compte</a><a class="btn" href="https://ilo-tech.com/woulib/">Woulib</a><a class="btn" href="https://ilo-tech.com/control/">ILO Central</a>
+        <div class="actions"><a class="btn btn-p" href="#/compte">Mon compte</a><a class="btn" href="https://ilo-tech.com/woolib/">Woolib</a><a class="btn" href="https://ilo-tech.com/control/">ILO Central</a>
         <a class="btn" href="https://ilo-tech.com/pass/">EventPass</a><a class="btn" href="https://ilo-tech.com/nexora/">NEXORA</a></div></div></div>`);
     }
     catch (err) { toast(erreur(err), true); }
