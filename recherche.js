@@ -313,7 +313,7 @@ function rendreListe() {
       : videRecherche(r, tous.length)}
     ${vusRecemment(d)}
     <div class="alerte-bloc" data-alerte-bloc hidden><p><b>Rien ne vous convient encore ?</b> Créez une alerte : nous vous prévenons dans votre espace dès qu’un logement correspond.</p><button type="button" class="btn btn-v" data-alerte>${ico('cloche')} Créer une alerte</button></div>`;
-  agenceInstallee().then(ok => { if (ok && !enLocation(r) && !RCH?.demo) document.querySelectorAll('#rechListe [data-alerte], #rechListe [data-alerte-bloc]').forEach(b => { b.hidden = false; }); });
+  Promise.all([agenceInstallee(), venteDepotInstallee()]).then(([ag, ve]) => { if ((enLocation(r) ? ve : ag) && !RCH?.demo) document.querySelectorAll('#rechListe [data-alerte], #rechListe [data-alerte-bloc]').forEach(b => { b.hidden = false; }); });
   libelleBascule(); majBarreHaut();
 }
 function videRecherche(r, ailleurs) {
@@ -789,25 +789,30 @@ async function partagerRecherche() {
   catch (e) { /* partage annulé */ }
 }
 // ---------------------------------------------------------------- alertes de recherche (agence.sql) : nom et critères, notification dans le compte
-const nomAlerte = (r, terr) => [r.types.length ? r.types.map(t => TYPES[t]).join(' ou ') : 'Logement', r.commune ? aLieu(r.commune) : PREPO[terr] || '', r.pmax ? `jusqu’à ${r.pmax} €` : '',
+const nomAlerte = (r, terr) => [enVente(r) ? 'Acheter' : r.formule === 'location' ? 'Louer' : '', r.types.length ? r.types.map(t => TYPES[t]).join(' ou ') : 'Logement', r.commune ? aLieu(r.commune) : PREPO[terr] || '', r.pmax ? `jusqu’à ${r.pmax} €` : '',
   r.voyageurs ? `${r.voyageurs} voyageur${s_(r.voyageurs)}` : ''].filter(Boolean).join(', ').slice(0, 80);
 async function creerAlerte() {
   if (!exigeCompte() || !RCH) return;
   const r = RCH.r, terr = RCH.terr === 'partout' ? null : RCH.terr;
   try {
-    await q(sb.from('alertes_logement').insert({ nom: nomAlerte(r, RCH.terr), territoire: terr, commune: r.commune || null, types: r.types, prix_max: r.pmax || null,
-      voyageurs: r.voyageurs || null, chambres: r.ch || null, equipements: r.eq }));
-    toast(`Alerte créée${r.zone ? ' (la zone de la carte n’est pas gardée)' : ''} : nous vous prévenons dans votre espace dès qu’un logement correspond.`);
+    const ligne = { nom: nomAlerte(r, RCH.terr), territoire: terr, commune: r.commune || null, types: r.types, prix_max: r.pmax || null,
+      voyageurs: r.voyageurs || null, chambres: r.ch || null, equipements: r.eq };
+    if (VENTE_DEPOT_ON) Object.assign(ligne, { formule: r.formule || 'sejour', surface_min: r.surf || null });   // vente.sql : alertes Acheter / Louer
+    await q(sb.from('alertes_logement').insert(ligne));
+    toast(`Alerte créée${r.zone ? ' (la zone de la carte n’est pas gardée)' : ''} : nous vous prévenons dans votre espace dès qu’une annonce correspond.`);
     document.querySelectorAll('[data-alerte]').forEach(b => { b.disabled = true; b.innerHTML = `${ico('check')} Alerte créée`; });
   } catch (e) { toast(erreur(e), true); }
 }
-const resumeAlerte = a => [a.territoire || 'Tous les territoires', a.commune, a.types.length ? a.types.map(t => TYPES[t] || t).join(', ') : '', a.prix_max ? `jusqu’à ${eur(a.prix_max)} la nuit` : '',
-  a.voyageurs ? `${a.voyageurs} voyageur${s_(a.voyageurs)}` : '', a.chambres ? `${a.chambres} chambre${s_(a.chambres)} ou plus` : '',
+const resumeAlerte = a => [a.formule === 'vente' ? 'Acheter' : a.formule === 'location' ? 'Louer' : '', a.territoire || 'Tous les territoires', a.commune,
+  a.types.length ? a.types.map(t => TYPES[t] || t).join(', ') : '', a.prix_max ? `jusqu’à ${eur(a.prix_max)} ${a.formule === 'vente' ? 'à l’achat' : a.formule === 'location' ? '/ mois' : 'la nuit'}` : '',
+  a.surface_min ? `${a.surface_min} m² ou plus` : '', a.voyageurs ? `${a.voyageurs} voyageur${s_(a.voyageurs)}` : '', a.chambres ? `${a.chambres} chambre${s_(a.chambres)} ou plus` : '',
   a.equipements.map(e => EQUIP.find(x => x[0] === e)?.[2] || e).join(', ')].filter(Boolean).join(' · ');
 const lienAlerte = a => {
   const p = new URLSearchParams(); if (a.territoire) p.set('territoire', a.territoire); if (a.commune) p.set('commune', a.commune);
-  if (a.types.length) p.set('types', a.types.join(',')); if (a.prix_max) p.set('pmax', Math.round(a.prix_max)); if (a.voyageurs) p.set('voyageurs', a.voyageurs);
-  if (a.chambres) p.set('ch', a.chambres); if (a.equipements.length) p.set('eq', a.equipements.join(',')); p.set('alerte', a.id); return '#/recherche?' + p;
+  if (a.types.length) p.set('types', a.types.join(',')); if (a.prix_max) p.set('pmax', Math.round(a.prix_max));
+  if (a.formule === 'location' || a.formule === 'vente') p.set('formule', a.formule); if (a.surface_min) p.set('surf', Math.round(a.surface_min));
+  if (a.voyageurs) p.set('voyageurs', a.voyageurs); if (a.chambres) p.set('ch', a.chambres);
+  if (a.equipements.length) p.set('eq', a.equipements.join(',')); p.set('alerte', a.id); return '#/recherche?' + p;
 };
 async function ongletAlertes(c) {
   if (!(await agenceInstallee())) { c.innerHTML = '<h1>Mes alertes</h1><div class="vide-etat"><div class="ico">🔔</div><h3>Les alertes arrivent très bientôt</h3></div>'; return; }

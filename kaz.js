@@ -225,7 +225,7 @@ async function compter() {
     const [r, d] = await Promise.all([
       role('proprietaire') ? q(sb.from('reservations').select('id, logements!inner(owner)').eq('statut', 'demande').eq('logements.owner', moi.id)) : [],
       role('prestataire') ? q(sb.from('demandes').select('id').eq('statut', 'demande').eq('prestataire_id', moi.id)) : []]);
-    compteurs.resa = r.length + d.length + await locCompter().catch(() => 0);
+    compteurs.resa = r.length + d.length + await locCompter().catch(() => 0) + await venteCompter().catch(() => 0);
     const m = await q(sb.from('messages').select('id').eq('lu', false).neq('de', moi.id));
     compteurs.msgs = m.length;
     // notifications de Kaz An Nou (alertes de recherche) : celles des autres applis restent dans leur cloche
@@ -838,10 +838,11 @@ const fermePourLeMoment = () => `<div class="wrap"><div class="carte-f"><h1>Ouve
   <a class="btn btn-wa" href="${wa(WA, 'Bonjour Kaz An Nou, ')}" target="_blank" rel="noopener">WhatsApp</a></div></div>`;
 
 // ---------------------------------------------------------------- espace compte
-const MENUS = (agence = false) => [
+const MENUS = (agence = false, vente = false) => [
   ['', 'Tableau de bord'], ['voyages', 'Mes séjours'], ['services', 'Mes demandes de services'], ['favoris', 'Favoris'], ...(agence ? [['alertes', 'Mes alertes']] : []),
-  ...(LOC_ON ? [['location', 'Mes demandes de location']] : []), ['notifs', 'Notifications', compteurs.notifs], ['messages', 'Messages', compteurs.msgs], ['profil', 'Mon profil'],
-  ...(role('proprietaire') ? [['sep', 'Propriétaire'], ['logements', 'Mes logements'], ['recues', 'Réservations reçues'], ...(LOC_ON ? [['locrecues', 'Demandes de location']] : []), ['carnet', 'Carnet du logement']] : []),
+  ...(LOC_ON ? [['location', 'Mes demandes de location']] : []), ...(vente ? [['visites', 'Mes visites']] : []),
+  ['notifs', 'Notifications', compteurs.notifs], ['messages', 'Messages', compteurs.msgs], ['profil', 'Mon profil'],
+  ...(role('proprietaire') ? [['sep', 'Propriétaire'], ['logements', 'Mes logements'], ['recues', 'Réservations reçues'], ...(LOC_ON ? [['locrecues', 'Demandes de location']] : []), ...(vente ? [['visitesrecues', 'Visites reçues']] : []), ['carnet', 'Carnet du logement']] : []),
   ...(role('prestataire') ? [['sep', 'Prestataire'], ['prestations', 'Mes prestations'], ['demandes', 'Demandes reçues']] : []),
   ...(!role('proprietaire') || !role('prestataire') ? [['partenaire', 'Devenir partenaire']] : []),
   ...(profil?.role === 'admin' ? [['sep', 'Administration'], ['admin', 'Validation et suivi']] : [])];
@@ -852,12 +853,13 @@ async function pageCompte(onglet, sous) {
   await chargerMoi();               // rôle à jour (ex. partenaire validé pendant la session)
   if (!moi) return aller('#/connexion');
   const agence = await agenceInstallee();
+  const vente = await venteDepotInstallee();   // vente.sql : demandes de visite d'un bien à vendre
   vue(`<div class="wrap compte"><nav class="menu-c" aria-label="Mon espace">
-    ${MENUS(agence).map(([k, t, n]) => k === 'sep' ? `<span class="sep">${esc(t)}</span>` : `<a href="#/compte${k ? '/' + k : ''}" class="${k === (onglet || '') ? 'on' : ''}">${esc(t)}${n ? `<span class="badge">${n}</span>` : ''}</a>`).join('')}
+    ${MENUS(agence, vente).map(([k, t, n]) => k === 'sep' ? `<span class="sep">${esc(t)}</span>` : `<a href="#/compte${k ? '/' + k : ''}" class="${k === (onglet || '') ? 'on' : ''}">${esc(t)}${n ? `<span class="badge">${n}</span>` : ''}</a>`).join('')}
     <a href="#/deconnexion">Se déconnecter</a></nav><div id="contenu" class="chargement">Chargement…</div></div>`);
   const c = $('#contenu'); c.className = '';
   const pages = { '': ongletAccueil, voyages: ongletVoyages, services: ongletMesDemandes, favoris: ongletFavoris, alertes: ongletAlertes, notifs: ongletNotifs, messages: ongletMessages, profil: ongletProfil, partenaire: ongletPartenaire,
-    logements: ongletLogements, recues: ongletRecues, carnet: ongletCarnet, prestations: ongletPrestations, demandes: ongletDemandesRecues, admin: ongletAdmin, ...(LOC_ON ? { location: ongletLocMesDemandes, locrecues: ongletLocRecues } : {}) };
+    logements: ongletLogements, recues: ongletRecues, carnet: ongletCarnet, prestations: ongletPrestations, demandes: ongletDemandesRecues, admin: ongletAdmin, ...(LOC_ON ? { location: ongletLocMesDemandes, locrecues: ongletLocRecues } : {}), ...(vente ? { visites: ongletVisites, visitesrecues: ongletVisitesRecues } : {}) };
   try { await (pages[onglet || ''] || ongletAccueil)(c, sous); } catch (e) { c.innerHTML = `<p>${esc(erreur(e))}</p>`; }
 }
 
@@ -1036,6 +1038,7 @@ function placerSurCarte(l) {
 async function formLogement(c, id) {
   const avecVideo = !(await sb.from('logements').select('video').limit(1)).error;   // colonne ajoutée par la mise à jour de la base
   const LOC = await locInstallee();   // location.sql : formule, loyer, mentions obligatoires
+  const VENTE = await venteDepotInstallee();   // vente.sql : dépôt d'une vente (formule « vente ») + alertes Acheter/Louer
   const agence = await agenceInstallee();   // agence.sql : position sur la carte, numéro d'enregistrement, annulation
   const l = id ? await q(sb.from('logements').select('*').eq('id', id).single()) : { titre: '', description: '', type: 'villa', territoire: profil.territoire || 'Martinique', commune: profil.commune || '', chambres: 1, lits: 1, sdb: 1, voyageurs: 2, prix_nuit: '', menage: 0, min_nuits: 1, equipements: [], photos: [], arrivee: '16 h', depart: '11 h', regles: '', visite3d: '', quartier: '' };
   let photos = [...l.photos];
@@ -1043,10 +1046,10 @@ async function formLogement(c, id) {
   c.innerHTML = `<a href="#/compte/logements" class="petit">← Mes logements</a><h1>${id ? 'Modifier le logement' : 'Nouveau logement'}</h1>
     <form class="f" id="fLog" style="max-width:760px">
       <label>Titre de l’annonce<input name="titre" required minlength="3" maxlength="120" value="${esc(l.titre)}" placeholder="ex. Villa créole vue mer avec piscine"></label>
-      <div class="ligne2"><label>Type<select name="type">${opts(TYPES_SEJOUR, l.type)}</select></label><label>Quartier <span class="aide">(facultatif)</span><input name="quartier" maxlength="80" value="${esc(l.quartier || '')}"></label></div>
+      <div class="ligne2"><label>Type<select name="type">${opts(VENTE ? TYPES : TYPES_SEJOUR, l.type)}</select></label><label>Quartier <span class="aide">(facultatif)</span><input name="quartier" maxlength="80" value="${esc(l.quartier || '')}"></label></div>
       <div class="ligne2">${champsLieu(l.territoire, l.commune, 'villesL')}</div>
       <div class="ligne3"><label>Voyageurs max<input type="number" name="voyageurs" min="1" max="40" value="${l.voyageurs}"></label><label>Chambres<input type="number" name="chambres" min="0" max="30" value="${l.chambres}"></label><label>Lits<input type="number" name="lits" min="0" max="60" value="${l.lits}"></label></div>
-      ${LOC ? locChampsForm(l) : ''}
+      ${(LOC || VENTE) ? locChampsForm(l) : ''}
       <div class="ligne3"><label>Salles d’eau<input type="number" name="sdb" min="0" max="30" value="${l.sdb}"></label><label class="sej">Prix par nuit (€)<input type="number" name="prix_nuit" required min="1" max="20000" step="1" value="${esc(l.prix_nuit)}"></label><label class="sej">Frais de ménage (€)<input type="number" name="menage" min="0" max="2000" value="${l.menage}"></label></div>
       <div class="ligne3 sej"><label>Nuits minimum<input type="number" name="min_nuits" min="1" max="90" value="${l.min_nuits}"></label><label>Arrivée<input name="arrivee" maxlength="20" value="${esc(l.arrivee || '')}"></label><label>Départ<input name="depart" maxlength="20" value="${esc(l.depart || '')}"></label></div>
       <label>Description<textarea name="description" maxlength="5000" style="min-height:160px">${esc(l.description)}</textarea></label>
@@ -1069,7 +1072,7 @@ async function formLogement(c, id) {
         ${id && ['brouillon', 'refuse'].includes(l.statut) ? '<button type="button" class="btn btn-ko" id="supprLog">Supprimer</button>' : ''}${id && l.statut === 'publie' ? '<button type="button" class="btn btn-ko" id="archLog">Retirer de la location</button>' : ''}</div>
       <p class="muted petit">Changer le titre, la description ou les photos d’une annonce en ligne la renvoie en validation (sous 48 h).</p></form>`;
   dessinerPhotos(); brancherLieux();
-  if (LOC) locBrancherForm($('#fLog'));
+  if (LOC || VENTE) locBrancherForm($('#fLog'));
   if (agence) placerSurCarte(l);
   $('#ph').addEventListener('click', e => { const b = e.target.closest('[data-suppr]'); if (b) { photos.splice(Number(b.dataset.suppr), 1); dessinerPhotos(); } });
   $('#ajoutPh').addEventListener('change', async e => {
@@ -1082,12 +1085,12 @@ async function formLogement(c, id) {
   f.addEventListener('submit', async e => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const envoi = e.submitter?.value || 'en_attente';
     const ligne = { titre: d.titre.trim(), type: d.type, territoire: d.territoire, commune: d.commune.trim(), quartier: d.quartier.trim() || null, voyageurs: +d.voyageurs, chambres: +d.chambres, lits: +d.lits, sdb: +d.sdb,
-      prix_nuit: LOC && d.formule === 'location' ? null : +d.prix_nuit, menage: +d.menage || 0, min_nuits: +d.min_nuits, arrivee: d.arrivee.trim() || null, depart: d.depart.trim() || null, description: d.description.trim(),
+      prix_nuit: (d.formule === 'location' || d.formule === 'vente') ? null : +d.prix_nuit, menage: +d.menage || 0, min_nuits: +d.min_nuits, arrivee: d.arrivee.trim() || null, depart: d.depart.trim() || null, description: d.description.trim(),
       equipements: new FormData(f).getAll('eq'), regles: d.regles.trim() || null, visite3d: d.visite3d.trim() || null, ...(avecVideo ? { video: (d.video || '').trim() || null } : {}), photos,
       ...(agence ? { lat: d.lat === '' ? null : Number(d.lat), lng: d.lng === '' ? null : Number(d.lng), numero_enregistrement: (d.numero_enregistrement || '').trim().toUpperCase() || null, annulation: d.annulation || null } : {}) };
-    if (LOC) Object.assign(ligne, locLigne(d));
+    if (LOC || VENTE) Object.assign(ligne, locLigne(d));
     const eF = $('#erreursForm'); if (eF) eF.hidden = true;
-    if (LOC && envoi === 'en_attente') {
+    if ((LOC || VENTE) && envoi === 'en_attente') {
       const er = locErreurs(d);
       if (er.length) { eF.innerHTML = er.map(esc).join('<br>'); eF.hidden = false; eF.scrollIntoView({ block: 'center' }); return toast(er[0], true); }
     }
@@ -1406,6 +1409,7 @@ async function rendre() {
     else await Promise.race([locInstallee(), new Promise(r => setTimeout(r, 1500))]);
   }
   venteInstallee().catch(() => {});   // recherche2.sql : « Acheter » apparaît dès la page suivante
+  venteDepotInstallee().catch(() => {});   // vente.sql : dépôt d'une vente + alertes Acheter/Louer
   rendre();
 })();
 

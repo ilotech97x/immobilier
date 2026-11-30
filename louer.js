@@ -4,8 +4,13 @@
    Tous les fichiers JS partagent la même portée : les noms de ce fichier commencent par loc / LOC / ST_LOC. */
 let LOC_ON = false, locP = null;
 const locInstallee = () => locP || (locP = PRET ? sb.from('logements').select('formule').limit(1).then(r => { LOC_ON = !r.error; try { localStorage.setItem('kazLoc', LOC_ON ? '1' : '0'); } catch (e) { /* stockage indisponible */ } return LOC_ON; }, () => false) : Promise.resolve(false));
+// vente.sql : dépôt d'une vente (formule « vente ») et alertes Acheter / Louer — cachés tant que vente_version() n'existe pas
+let VENTE_DEPOT_ON = false, venteDepotP = null;
+const venteDepotInstallee = () => venteDepotP || (venteDepotP = PRET ? sb.rpc('vente_version').then(r => { VENTE_DEPOT_ON = !r.error; return VENTE_DEPOT_ON; }, () => false) : Promise.resolve(false));
 const ST_LOC = { demande: ['att', 'En attente'], acceptee: ['ok', 'Acceptée'], refusee: ['ko', 'Refusée'], annulee: ['gris', 'Annulée'] };
 const LOC_FORMULES = { sejour: 'Séjours (à la nuit)', location: 'Location (au mois ou à l’année)', les_deux: 'Séjours et location' };
+// la formule « vente » n'est proposée que si vente.sql est installé (comme « location » dépend de location.sql)
+const locFormules = () => ({ sejour: 'Séjours (à la nuit)', ...(LOC_ON ? { location: 'Location (au mois ou à l’année)', les_deux: 'Séjours et location' } : {}), ...(VENTE_DEPOT_ON ? { vente: 'Vente (à vendre)' } : {}) });
 const LOC_CLASSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const locEstLocation = l => LOC_ON && !!l && !!l.formule && l.formule !== 'sejour';
 const locSeule = l => LOC_ON && !!l && (l.formule === 'location' || l.formule === 'vente');   // ni l'une ni l'autre ne se réserve à la nuit
@@ -155,17 +160,20 @@ function locFeuilleVisite(l, hote) {
 async function locBrancher(l, hote) {
   const boutons = [...document.querySelectorAll('[data-loc-visite]')];
   if (!boutons.length) return;
+  const vente = locVente(l) && (await venteDepotInstallee());   // vente.sql : demandes de visite d'un bien à vendre (table demandes_vente)
   const etat = async () => {
     if (!moi) return;
-    const r = await sb.from('demandes_location').select('id, statut').eq('logement_id', l.id).eq('demandeur', moi.id).in('statut', ['demande', 'acceptee']).limit(1);
+    const r = vente
+      ? await sb.from('demandes_vente').select('id, statut').eq('logement_id', l.id).eq('demandeur', moi.id).in('statut', ['demande', 'acceptee']).limit(1)
+      : await sb.from('demandes_location').select('id, statut').eq('logement_id', l.id).eq('demandeur', moi.id).in('statut', ['demande', 'acceptee']).limit(1);
     const x = r.data?.[0]; if (!x) return;
     boutons.forEach(b => { b.disabled = true; b.textContent = x.statut === 'acceptee' ? 'Demande acceptée' : 'Demande envoyée'; });
-    const e = $('#locEtat'); if (e) e.innerHTML = `<a href="#/compte/location">Voir ma demande</a>`;
+    const e = $('#locEtat'); if (e) e.innerHTML = `<a href="${vente ? '#/compte/visites' : '#/compte/location'}">Voir ma demande</a>`;
   };
   boutons.forEach(b => b.addEventListener('click', () => {
     if (!exigeCompte()) return;
     if (moi.id === l.owner) return toast('C’est votre propre annonce.', true);
-    locFeuilleVisite(l, hote);
+    if (vente) venteFeuilleVisite(l, hote); else locFeuilleVisite(l, hote);
   }));
   etat().catch(() => {});
 }
@@ -174,9 +182,9 @@ async function locBrancher(l, hote) {
 const locOptsClasse = v => `<option value="">Choisir</option>${LOC_CLASSES.map(c => `<option value="${c}" ${v === c ? 'selected' : ''}>${c}</option>`).join('')}<option value="nc" ${v === 'nc' ? 'selected' : ''}>Non soumis</option>`;
 function locChampsForm(l) {
   const n = k => l[k] ?? '';
-  return `<fieldset class="f encadre loc-form" id="blocFormule"><legend style="font-weight:700">Séjours ou location</legend>
-    <label>Ce logement est proposé en<select name="formule" id="selFormule">${opts(LOC_FORMULES, l.formule || 'sejour')}</select></label>
-    <div id="champsLoc" hidden>
+  return `<fieldset class="f encadre loc-form" id="blocFormule"><legend style="font-weight:700">Séjours, location ou vente</legend>
+    <label>Ce logement est proposé en<select name="formule" id="selFormule">${opts(locFormules(), l.formule || 'sejour')}</select></label>
+    ${LOC_ON ? `<div id="champsLoc" hidden>
       <p class="aide" style="margin:0 0 10px">Annonce de location gratuite. Les mentions ci-dessous sont obligatoires avant l’envoi en validation. Aucun honoraire ni frais ne peut être demandé au locataire.</p>
       <div class="ligne3"><label>Loyer mensuel (€)<input type="number" name="loyer_mois" min="1" max="50000" step="1" inputmode="numeric" value="${esc(n('loyer_mois'))}"></label>
         <label>Charges mensuelles (€) <span class="aide">(0 si comprises)</span><input type="number" name="charges_mois" min="0" max="5000" step="1" inputmode="numeric" value="${esc(n('charges_mois'))}"></label>
@@ -190,22 +198,35 @@ function locChampsForm(l) {
       <div class="ligne2"><label>Durée minimale (mois) <span class="aide">(facultatif)</span><input type="number" name="duree_min_mois" min="1" max="120" inputmode="numeric" value="${esc(n('duree_min_mois'))}"></label>
         <label>Durée maximale (mois) <span class="aide">(facultatif)</span><input type="number" name="duree_max_mois" min="1" max="120" inputmode="numeric" value="${esc(n('duree_max_mois'))}"></label></div>
       <p class="aide" style="margin:6px 0 0">Dépôt de garantie : 2 mois de loyer au plus pour un meublé, 1 mois pour un logement vide.</p>
-    </div></fieldset>`;
+    </div>` : ''}
+    ${VENTE_DEPOT_ON ? `<div id="champsVente" hidden>
+      <p class="aide" style="margin:0 0 10px">Annonce de vente gratuite : IloTech met en relation et ne perçoit aucune commission. Le téléphone de votre profil est votre contact pour les acheteurs ; il ne leur est transmis qu’à l’acceptation d’une demande de visite.</p>
+      <div class="ligne3"><label>Prix de vente (€)<input type="number" name="prix_vente" min="1" max="20000000" step="1" inputmode="numeric" value="${esc(n('prix_vente'))}"></label>
+        <label>Nombre de pièces<input type="number" name="pieces" min="1" max="30" step="1" inputmode="numeric" value="${esc(n('pieces'))}"></label>
+        <label>Surface habitable (m²)<input type="number" name="vente_surface_m2" min="9" max="2000" step="0.5" inputmode="decimal" value="${esc(n('surface_m2'))}"></label></div>
+      <div class="ligne3"><label>Terrain (m²) <span class="aide">(facultatif)</span><input type="number" name="terrain_m2" min="1" max="5000000" step="1" inputmode="numeric" value="${esc(n('terrain_m2'))}"></label>
+        <label>Classe énergie (DPE)<select name="vente_dpe">${locOptsClasse(l.dpe)}</select></label>
+        <label>Classe climat (GES)<select name="vente_ges">${locOptsClasse(l.ges)}</select></label></div>
+      <p class="aide" style="margin:6px 0 0">Prix, commune et surface (habitable ou du terrain) sont obligatoires avant l’envoi en validation. Pour un terrain : ni DPE ni GES.</p>
+    </div>` : ''}</fieldset>`;
 }
 // montre ou cache les champs de séjour et de location selon la formule
 function locBrancherForm(f) {
   const sel = f.formule; if (!sel) return;
   const maj = () => {
-    const v = sel.value;
-    $('#champsLoc').hidden = v === 'sejour';
-    f.querySelectorAll('.sej').forEach(e => { e.hidden = v === 'location'; });
-    f.prix_nuit.required = v !== 'location';
+    const v = sel.value, loc = v === 'location' || v === 'les_deux', vent = v === 'vente';
+    const blocLoc = $('#champsLoc'), blocVente = $('#champsVente');
+    if (blocLoc) { blocLoc.hidden = !loc; blocLoc.querySelectorAll('input, select').forEach(e => { e.disabled = !loc; }); }
+    if (blocVente) { blocVente.hidden = !vent; blocVente.querySelectorAll('input, select').forEach(e => { e.disabled = !vent; }); }
+    f.querySelectorAll('.sej').forEach(e => { e.hidden = loc || vent; });
+    f.prix_nuit.required = !loc && !vent;
   };
   sel.addEventListener('change', maj); maj();
 }
 // ce que la base exige à l'envoi en validation, dit avant l'envoi
 function locErreurs(d) {
   if (!d.formule || d.formule === 'sejour') return [];
+  if (d.formule === 'vente') return venteErreurs(d);
   const e = [], n = k => d[k] !== '' && d[k] != null && !isNaN(Number(d[k])) ? Number(d[k]) : null;
   const loyer = n('loyer_mois');
   if (loyer == null || loyer <= 0) e.push('le loyer mensuel');
@@ -226,8 +247,21 @@ function locErreurs(d) {
   if (d.formule !== 'location' && (d.prix_nuit === '' || d.prix_nuit == null)) r.push('Indiquez le prix par nuit pour les séjours.');
   return r;
 }
+// mentions obligatoires d'une annonce de vente (recherche2.sql, vérifiées aussi par la base) : prix, commune, surface, DPE et GES sauf terrain
+function venteErreurs(d) {
+  const e = [], n = k => d[k] !== '' && d[k] != null && !isNaN(Number(d[k])) ? Number(d[k]) : null;
+  if (n('prix_vente') == null || n('prix_vente') <= 0) e.push('le prix de vente');
+  if (!d.commune || d.commune.trim().length < 2) e.push('la commune');
+  if (n('vente_surface_m2') == null && n('terrain_m2') == null) e.push('la surface (habitable ou du terrain) en m²');
+  if (d.type !== 'terrain' && !d.vente_dpe) e.push('la classe énergie (DPE)');
+  if (d.type !== 'terrain' && !d.vente_ges) e.push('la classe climat (GES)');
+  return e.length ? ['Pour une annonce de vente, indiquez : ' + e.join(', ') + '.'] : [];
+}
 function locLigne(d) {
   const n = k => d[k] === '' || d[k] == null ? null : Number(d[k]);
+  if (d.formule === 'vente') return { formule: 'vente', prix_vente: n('prix_vente'), pieces: n('pieces'), terrain_m2: n('terrain_m2'),
+    surface_m2: n('vente_surface_m2'), dpe: d.vente_dpe || null, ges: d.vente_ges || null,
+    loyer_mois: null, charges_mois: null, depot_garantie: null, meuble: null, duree_min_mois: null, duree_max_mois: null, dispo_le: null };
   const loc = d.formule !== 'sejour';
   return { formule: d.formule, loyer_mois: loc ? n('loyer_mois') : null, charges_mois: loc ? n('charges_mois') : null, depot_garantie: loc ? n('depot_garantie') : null, surface_m2: loc ? n('surface_m2') : null,
     dpe: loc ? d.dpe || null : null, ges: loc ? d.ges || null : null, meuble: loc && d.meuble ? d.meuble === 'oui' : null,
@@ -296,5 +330,98 @@ function locFeuilleRefus(id, apres) {
 async function locCompter() {
   if (!LOC_ON || !moi || !role('proprietaire')) return 0;
   const r = await sb.from('demandes_location').select('id, logements!inner(owner)').eq('statut', 'demande').eq('logements.owner', moi.id);
+  return r.data?.length || 0;
+}
+
+// ---------------------------------------------------------------- vente : demande de visite d'un bien à vendre (vente.sql, table demandes_vente)
+// Le « contact » de l'annonce : l'acheteur laisse son téléphone ; celui du vendeur ne lui est transmis qu'à l'acceptation.
+function venteFeuilleVisite(l, hote) {
+  document.getElementById('dVenteVisite')?.remove();
+  const d = document.createElement('dialog'); d.className = 'feuille'; d.id = 'dVenteVisite'; d.setAttribute('aria-labelledby', 'tVenteVisite');
+  const prenom = esc(hote?.prenom || 'le vendeur');
+  d.innerHTML = `<form method="dialog" id="fVenteVisite" class="f" novalidate>
+    <div class="feuille-tete"><h2 id="tVenteVisite" tabindex="-1">Demander une visite</h2><button type="button" class="rond" id="fermerVenteVisite" aria-label="Fermer">${ico('fermer')}</button></div>
+    <div class="feuille-corps"><p class="muted petit" style="margin:8px 0 12px">${esc(l.titre)} · ${locPrix(l)}</p>
+      <label>Votre téléphone <span class="aide">(facultatif, pour que le vendeur vous rappelle)</span><input type="tel" name="telephone" pattern="[0-9 +().-]{6,20}" maxlength="20" autocomplete="tel"></label>
+      <label>Votre message pour ${prenom}<textarea name="message" maxlength="1000" placeholder="Qui vous êtes, quand vous pouvez visiter, votre situation…"></textarea></label>
+      <p class="petit muted" id="venteErr" role="alert" style="color:var(--ko)" hidden></p>
+      <p class="petit muted">Seuls votre prénom, ce message et votre téléphone sont transmis à ${prenom} ; son téléphone ne vous est transmis qu’à l’acceptation. Demande gratuite, conservée 2 ans après sa clôture puis effacée. Vous pouvez l’annuler à tout moment depuis votre compte.</p></div>
+    <div class="feuille-pied"><button type="button" class="lien" id="annulerVenteVisite">Annuler</button><button type="submit" class="btn btn-p">Envoyer ma demande</button></div></form>`;
+  document.body.appendChild(d);
+  surDepart(() => d.remove());
+  const f = $('#fVenteVisite'), err = $('#venteErr');
+  const fermer = () => d.close();
+  $('#fermerVenteVisite').addEventListener('click', fermer); $('#annulerVenteVisite').addEventListener('click', fermer);
+  d.addEventListener('click', e => { if (e.target === d) fermer(); });
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); err.hidden = true;
+    const x = Object.fromEntries(new FormData(f)), b = f.querySelector('[type=submit]'); b.disabled = true;
+    try {
+      await q(sb.rpc('demander_visite_vente', { lid: l.id, message: (x.message || '').trim(), telephone: (x.telephone || '').trim() || null }));
+      d.close(); toast('Demande envoyée : le vendeur va vous répondre.'); compter(); aller('#/compte/visites');
+    } catch (ex) { err.textContent = erreur(ex); err.hidden = false; b.disabled = false; }
+  });
+  d.showModal(); setTimeout(() => f.message.focus(), 60);
+}
+const venteLigne = (x, l, cote, p) => {
+  const actions = [];
+  if (cote === 'moi' && ['demande', 'acceptee'].includes(x.statut)) actions.push(`<button class="btn btn-s btn-ko" data-vente-annuler="${x.id}">Annuler</button>`);
+  if (cote === 'vendeur' && x.statut === 'demande') actions.push(`<button class="btn btn-s btn-v" data-vente-accepter="${x.id}">Accepter</button><button class="btn btn-s btn-ko" data-vente-refuser="${x.id}">Refuser</button>`);
+  if (p?.telephone && x.statut === 'acceptee') actions.push(`<a class="btn btn-s btn-wa" href="${wa(p.telephone, `Bonjour, à propos de la visite de « ${l?.titre || 'ce bien'} » sur Kaz An Nou.`)}" target="_blank" rel="noopener">WhatsApp</a>`);
+  return `<div class="ligne-l" data-vente-demande="${x.id}">${l?.photos?.[0] ? `<img class="mini" src="${esc(photo(l.photos[0]))}" alt="">` : '<div class="mini"></div>'}
+    <div><b><a href="#/logement/${x.logement_id}">${esc(l?.titre || 'Bien à vendre')}</a></b> ${tag(ST_LOC[x.statut])}
+      <div class="muted petit">Demandée le ${jourLong(x.created_at.slice(0, 10))}${cote === 'vendeur' && x.telephone ? ` · 📞 ${esc(x.telephone)}` : ''}</div>
+      ${cote === 'vendeur' && p?.nom ? `<div class="petit">👤 ${esc(p.nom)}</div>` : ''}
+      ${x.message ? `<div class="petit">« ${esc(x.message)} »</div>` : ''}
+      ${x.statut === 'refusee' && x.motif_refus ? `<div class="petit" style="color:var(--ko)">Motif : ${esc(x.motif_refus)}</div>` : ''}</div>
+    <div class="actions">${actions.join('')}</div></div>`;
+};
+async function ongletVisites(c) {
+  const d = await q(sb.from('demandes_vente').select('*, logements(titre, photos, owner)').eq('demandeur', moi.id).order('created_at', { ascending: false }));
+  const info = await infosPersonnes([...new Set(d.map(x => x.logements?.owner).filter(Boolean))], false);
+  c.innerHTML = `<h1>Mes visites</h1>${d.length ? d.map(x => venteLigne(x, x.logements, 'moi', info(x.logements?.owner))).join('') + '<p class="muted petit">Visites gratuites. Le vendeur reçoit votre téléphone avec votre demande ; vous recevez le sien s’il accepte. Demandes effacées 2 ans après leur clôture.</p>'
+    : '<div class="vide-etat"><div class="ico">🏠</div><h3>Aucune visite demandée</h3><p class="muted">Trouvez un bien à vendre et demandez une visite : c’est gratuit.</p><a class="btn btn-p" href="#/recherche?formule=vente">Voir les biens à vendre</a></div>'}`;
+  c.onclick = async e => {
+    const b = e.target.closest('[data-vente-annuler]'); if (!b || !confirm('Annuler cette demande de visite ?')) return;
+    b.disabled = true;
+    try { await q(sb.rpc('annuler_demande_vente', { did: b.dataset.venteAnnuler })); toast('Demande annulée.'); compter(); ongletVisites(c); } catch (err) { toast(erreur(err), true); b.disabled = false; }
+  };
+}
+function venteFeuilleRefus(id, apres) {
+  document.getElementById('dVenteRefus')?.remove();
+  const d = document.createElement('dialog'); d.className = 'feuille'; d.id = 'dVenteRefus'; d.setAttribute('aria-labelledby', 'tVenteRefus');
+  d.innerHTML = `<form method="dialog" id="fVenteRefus" class="f"><div class="feuille-tete"><h2 id="tVenteRefus" tabindex="-1">Refuser la demande</h2><button type="button" class="rond" id="fermerVenteRefus" aria-label="Fermer">${ico('fermer')}</button></div>
+    <div class="feuille-corps"><label style="margin-top:10px">Motif du refus (envoyé à l’acheteur)<textarea name="motif" required minlength="3" maxlength="500" placeholder="ex. Le bien est déjà vendu."></textarea></label>
+      <p class="petit" id="venteRefusErr" role="alert" style="color:var(--ko)" hidden></p></div>
+    <div class="feuille-pied"><button type="button" class="lien" id="annulerVenteRefus">Retour</button><button type="submit" class="btn btn-ko">Refuser la demande</button></div></form>`;
+  document.body.appendChild(d); surDepart(() => d.remove());
+  const fermer = () => d.close();
+  $('#fermerVenteRefus').addEventListener('click', fermer); $('#annulerVenteRefus').addEventListener('click', fermer);
+  d.addEventListener('click', e => { if (e.target === d) fermer(); });
+  $('#fVenteRefus').addEventListener('submit', async e => {
+    e.preventDefault(); const m = e.target.motif.value.trim(), er = $('#venteRefusErr');
+    if (m.length < 3) { er.textContent = 'Indiquez le motif du refus (3 caractères au moins).'; er.hidden = false; return; }
+    try { await q(sb.rpc('repondre_demande_vente', { did: id, accepter: false, motif: m })); d.close(); toast('Demande refusée : l’acheteur est prévenu.'); apres(); }
+    catch (err) { er.textContent = erreur(err); er.hidden = false; }
+  });
+  d.showModal(); setTimeout(() => $('#fVenteRefus').motif.focus(), 60);
+}
+async function ongletVisitesRecues(c) {
+  const d = await q(sb.from('demandes_vente').select('*, logements!inner(titre, photos, owner)').eq('logements.owner', moi.id).order('created_at', { ascending: false }));
+  const info = await infosPersonnes([...new Set(d.map(x => x.demandeur))], true);
+  const groupes = [['À traiter', d.filter(x => x.statut === 'demande')], ['Historique', d.filter(x => x.statut !== 'demande')]];
+  c.innerHTML = `<h1>Visites reçues</h1>` + groupes.map(([t, l]) => `<h3>${t} (${l.length})</h3>${l.length ? l.map(x => venteLigne(x, x.logements, 'vendeur', info(x.demandeur))).join('') : '<p class="muted">Rien ici.</p>'}`).join('') + '<p class="muted petit">Demandes gratuites, effacées 2 ans après leur clôture. Vous recevez le téléphone de l’acheteur avec sa demande ; il reçoit le vôtre quand vous acceptez.</p>';
+  c.onclick = async e => {
+    const ac = e.target.closest('[data-vente-accepter]'), re = e.target.closest('[data-vente-refuser]');
+    try {
+      if (ac) { ac.disabled = true; await q(sb.rpc('repondre_demande_vente', { did: ac.dataset.venteAccepter, accepter: true, motif: null })); toast('Visite acceptée : l’acheteur est prévenu.'); compter(); ongletVisitesRecues(c); }
+      if (re) venteFeuilleRefus(re.dataset.venteRefuser, () => { compter(); ongletVisitesRecues(c); });
+    } catch (err) { toast(erreur(err), true); ac && (ac.disabled = false); }
+  };
+}
+// nombre de demandes de visite à traiter (pastille du compte)
+async function venteCompter() {
+  if (!VENTE_DEPOT_ON || !moi || !role('proprietaire')) return 0;
+  const r = await sb.from('demandes_vente').select('id, logements!inner(owner)').eq('statut', 'demande').eq('logements.owner', moi.id);
   return r.data?.length || 0;
 }
