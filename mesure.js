@@ -12,14 +12,20 @@
         body: JSON.stringify({ app_c: app, type_c: type, page_c: page, cible_c: cible || '', appareil_c: innerWidth < 800 ? 'mobile' : 'ordinateur' }) }).catch(() => {});
     } catch (e) { /* jamais bloquant */ }
   });
+  const utm = () => { const q = new URLSearchParams(location.search), propre = v => (v || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60);
+    return { source_c: propre(q.get('utm_source')), medium_c: propre(q.get('utm_medium')), campagne_c: propre(q.get('utm_campaign')), contenu_c: propre(q.get('utm_content')) }; };
+  const campagne = type => { const u = utm(); if (!u.campagne_c) return;
+    repos(() => { try { fetch(cfg.url + '/rest/v1/rpc/mesurer_campagne', { method: 'POST', keepalive: true,
+      headers: { apikey: cfg.cle, Authorization: 'Bearer ' + cfg.cle, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app_c: app, type_c: type, ...u }) }).catch(() => {}); } catch (e) {} }); };
   const page = () => (location.pathname.replace(/index\.html$/, '') + (location.hash.split('?')[0] || '')).slice(0, 80);
   let derniere = '';
-  const vue = () => { const p = page(); if (p !== derniere) { derniere = p; envoyer('vue', p); } };
+  const vue = () => { const p = page(); if (p !== derniere) { derniere = p; envoyer('vue', p); campagne('vue'); } };
   addEventListener('hashchange', vue);
   vue();
   document.addEventListener('click', e => {
     const el = e.target.closest?.('[data-mesure], a.btn, button.btn, .btn-primary, .btn-p, #bas a, nav a');
     if (!el || el.closest('form input, form textarea')) return;
-    envoyer('clic', page(), (el.dataset.mesure || el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40));
+    campagne('clic'); envoyer('clic', page(), (el.dataset.mesure || el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40));
   }, { capture: true, passive: true });
 })();
