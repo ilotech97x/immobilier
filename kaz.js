@@ -92,8 +92,8 @@ function fondCarte(L, el, centre, zoom, o = {}) {
 // petite mémoire des lectures (revenir sur une page est instantané) ; la base reste la référence
 const memoire = new Map();
 function memoK(cle, f, ms = 30000) {
-  const m = memoire.get(cle); if (m && Date.now() - m.t < ms) return m.p;
-  const p = f().catch(e => { memoire.delete(cle); throw e; }); memoire.set(cle, { t: Date.now(), p }); return p;
+  const m = memoire.get(cle); if (m && Date.now() - m.t < ms) return garder(m.p);
+  const p = f().catch(e => { memoire.delete(cle); throw e; }); memoire.set(cle, { t: Date.now(), p }); return garder(p);
 }
 const oublierK = debut => { for (const k of [...memoire.keys()]) if (k.startsWith(debut)) memoire.delete(k); };
 // agence.sql installé ? (position, mentions, alertes) : sinon la carte se contente des communes et les alertes restent cachées
@@ -177,11 +177,15 @@ function erreur(e) {
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Connexion impossible. Vérifiez votre internet.';
   return m.replace(/^.*?: /, '') || 'Une erreur est survenue.';
 }
-async function q(promesse) {
-  const { data, error } = await promesse;
-  if (error) throw error;
-  return data;
+// une page quittée pendant son chargement ne doit pas revenir écraser la suivante : ses lectures (GET) restent sans suite ; les écritures vont toujours au bout
+let navJeton = 0;
+const qBrut = async p => { const { data, error } = await p; if (error) throw error; return data; };
+async function garder(p) {
+  const j = navJeton;
+  try { const r = await p; if (j === navJeton) return r; } catch (e) { if (j === navJeton) throw e; }
+  return new Promise(() => {});
 }
+const q = p => p?.method === 'GET' ? garder(qBrut(p)) : qBrut(p);
 
 // réduit une photo avant l'envoi (1600 px, JPEG) : rapide sur les réseaux mobiles
 async function reduire(fichier) {
@@ -212,9 +216,9 @@ async function chargerMoi() {
   moi = data.session?.user || null;
   if (!moi) return;
   [profil, contact] = await Promise.all([
-    q(sb.from('profiles').select('*').eq('id', moi.id).maybeSingle()),
-    q(sb.from('contacts').select('*').eq('id', moi.id).maybeSingle())]);
-  const f = await q(sb.from('favoris').select('logement_id'));
+    qBrut(sb.from('profiles').select('*').eq('id', moi.id).maybeSingle()),
+    qBrut(sb.from('contacts').select('*').eq('id', moi.id).maybeSingle())]);
+  const f = await qBrut(sb.from('favoris').select('logement_id'));
   favoris = new Set(f.map(x => x.logement_id));
   compter();
 }
@@ -1342,7 +1346,9 @@ async function rendre() {
   const recul = retourArriere; retourArriere = false;
   const sens = prec === null || prec === h ? 'meme' : recul ? 'retour' : estRacine(h) && estRacine(prec) ? 'onglet' : 'avant';
   pageEnCours = location.hash || '#/'; pagePrecedente = pageEnCours; pagesVues += 1;
+  const tour = ++navJeton;
   const executer = async () => {
+    if (tour !== navJeton) return;   // déjà repartie ailleurs : ne rien afficher
     const [, a, b, c2] = h.split('/');
     aRestaurer = recul ? defilements[pageEnCours] || 0 : 0;
     nettoyer(); nav(); barreApp(h); enHaut(0);
@@ -1364,7 +1370,8 @@ async function rendre() {
       else if (a === 'avis' && b && c2) pageAvis(b, c2);
       else if (a === 'deconnexion') { await sb?.auth.signOut(); await chargerMoi(); toast('À bientôt !'); return aller('#/'); }
       else vue('<div class="wrap"><div class="vide-etat" style="margin-top:30px"><div class="ico">🧭</div><h3>Page introuvable</h3><a class="btn btn-p" href="#/">Accueil</a></div></div>');
-    } catch (e) { vue(`<div class="wrap" style="padding-top:24px">${erreurEtat(e)}</div>`); }
+    } catch (e) { if (tour !== navJeton) return; vue(`<div class="wrap" style="padding-top:24px">${erreurEtat(e)}</div>`); }
+    if (tour !== navJeton) return;
     if (aRestaurer && (location.hash || '#/') === pageEnCours) enHaut(aRestaurer);
     const cible = aRestaurer; aRestaurer = 0; barreApp(h);
     if (cible) retrouver(cible, pageEnCours);

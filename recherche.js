@@ -129,8 +129,8 @@ async function donneesRecherche(r) {
   const cols = 'id, owner, titre, type, territoire, commune, quartier, chambres, lits, sdb, voyageurs, prix_nuit, menage, min_nuits, equipements, photos, created_at, updated_at' + (avecPoint ? ', lat, lng, annulation' : '')
     + (LOC_ON ? ', formule, loyer_mois, charges_mois, surface_m2, dpe, meuble, duree_min_mois, duree_max_mois, dispo_le' : '') + (VENTE_ON ? ', prix_vente, pieces, terrain_m2' : '');
   const [liste, notes, libres, moisLibres] = await Promise.all([
-    memoK('publies', () => q(sb.from('logements').select(cols).eq('statut', 'publie').order('created_at', { ascending: false }).limit(300)), 60000),   // séjours et locations ; la page filtre selon la formule
-    memoK('notes', () => q(sb.from('notes').select('cible, moyenne, nombre').limit(5000)).then(n => Object.fromEntries(n.map(x => [x.cible, x]))), 60000),
+    memoK('publies', () => qBrut(sb.from('logements').select(cols).eq('statut', 'publie').order('created_at', { ascending: false }).limit(300)), 60000),   // séjours et locations ; la page filtre selon la formule
+    memoK('notes', () => qBrut(sb.from('notes').select('cible, moyenne, nombre').limit(5000)).then(n => Object.fromEntries(n.map(x => [x.cible, x]))), 60000),
     r.arrivee && r.depart && r.depart > r.arrivee ? memoK(`libres-${r.arrivee}-${r.depart}`, () => q(sb.rpc('logements_libres', { d1: r.arrivee, d2: r.depart })).then(l => new Set(l)), 60000) : null,
     r.mois && !enLocation(r) ? KazIntel.libresDuMois(r.mois).catch(() => null) : null]);
   KazIntel.copieEcrire('publies', { liste: liste.map(KazIntel.allegee), notes, agence: avecPoint, loc: LOC_ON, vente: VENTE_ON });   // pour l'affichage immédiat à la prochaine visite

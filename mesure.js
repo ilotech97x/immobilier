@@ -3,7 +3,7 @@
    « Ne pas me suivre » et le Global Privacy Control du navigateur. L'appli se nomme par <html data-app="…">. */
 (function () {
   'use strict';
-  const cfg = window.KAZ_CONFIG || {}, app = document.documentElement.dataset.app;
+  const cfg = window.KAZ_CONFIG || {}, nomApp = document.documentElement.dataset.app, app = nomApp === 'woulib' ? 'woolib' : nomApp;   // la base compte « woolib » (22/12 : les visites de Woolib n'étaient jamais comptées)
   if (!cfg.url || !cfg.cle || !app || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
   const repos = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 4000 }) : f => setTimeout(f, 1500);   // après l'affichage (performance, 17/11)
   const envoyer = (type, page, cible) => repos(() => {
