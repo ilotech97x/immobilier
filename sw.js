@@ -5,7 +5,7 @@
    Fichiers versionnés (?v=) : cache d'abord (l'adresse change avec le contenu). Autres fichiers : cache puis mise à jour en arrière-plan.
    Jamais les données (Supabase), ni les cartes, ni les vidéos. CACHE à monter à chaque publication. */
 const PREFIXE = 'kaz-';
-const CACHE = PREFIXE + 'v17';
+const CACHE = PREFIXE + 'v18';
 const PORTEE = new URL('./', self.registration.scope).pathname;
 const MAX = 220;   // nombre maximal de fichiers gardés
 const API = /\/(rest|auth|storage|functions|realtime)\/v1\//;   // données : jamais gardées, même si l'API est sur la même adresse (tests locaux)
@@ -14,11 +14,13 @@ const SECOURS = '<!doctype html><html lang="fr"><head><meta charset="UTF-8"><met
   + '<h1 style="margin:0 0 8px;font-size:24px;color:#0d3b2e">Kaz An Nou</h1><p><b>Vous êtes hors connexion.</b></p><p>Cette page n’a pas encore été enregistrée sur votre appareil. Elle s’ouvrira dès que le réseau reviendra.</p>'
   + '<p><a href="./" style="display:inline-block;margin-top:8px;padding:12px 22px;border-radius:12px;background:#0d3b2e;color:#fff;font-weight:700;text-decoration:none">Réessayer</a></p></main></body></html>';
 
+// la copie de CETTE version d'abord : pendant une mise à jour, l'ancienne copie existe encore un instant et passait devant (23/12)
+const trouver = (r, o) => caches.open(CACHE).then(c => c.match(r, o)).then(x => x || caches.match(r, o));
 const garder = (r, rep) => {
   if (!rep || rep.status !== 200 || rep.type === 'opaque') return Promise.resolve();
   return caches.open(CACHE).then(c => c.put(r, rep).then(() => c.keys()).then(k => { if (k.length > MAX) return c.delete(k[0]); })).catch(() => {});
 };
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.add('./').catch(() => {})).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.add(new Request('./', { cache: 'reload' })).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith(PREFIXE) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -36,15 +38,15 @@ const page = (e, r, u) => {
   reseau.catch(() => {});
   const trop_long = new Promise((_, non) => setTimeout(non, 4000));
   const accueil = /\/(index\.html)?$/.test(u.pathname);
-  return Promise.race([reseau, trop_long]).catch(() => caches.match(r, { ignoreSearch: true })
-    .then(x => x || (accueil ? caches.match('./') : null))
+  return Promise.race([reseau, trop_long]).catch(() => trouver(r, { ignoreSearch: true })
+    .then(x => x || (accueil ? trouver('./') : null))
     .then(x => x || reseau)
     .catch(() => new Response(SECOURS, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
 };
-const fichier = (e, r, u) => caches.match(r).then(x => {
+const fichier = (e, r, u) => trouver(r).then(x => {
   const reseau = () => fetch(r).then(rep => { apres(e, garder(r, rep.clone())); return rep; });
   if (x) { if (!u.search.includes('v=')) apres(e, reseau().then(() => {}, () => {})); return x; }
-  return reseau().catch(() => caches.match(r, { ignoreSearch: true }).then(y => y || Response.error()));
+  return reseau().catch(() => trouver(r, { ignoreSearch: true }).then(y => y || Response.error()));
 });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);

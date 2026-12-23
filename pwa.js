@@ -4,6 +4,32 @@
 (function () {
   'use strict';
   const BANDEAU = 'hors-ligne-ilo';
+  // 23/12 : la page s'ouvre depuis la copie du téléphone (rapide), donc une nouveauté n'apparaissait qu'à l'ouverture suivante. Maintenant, quand une nouvelle version
+  // prend la main, on compare ses fichiers (?v=) à ceux de la page affichée. Différents : la page se recharge tout de suite si la personne n'a encore rien touché,
+  // sinon au prochain changement d'écran. Jamais au milieu d'une saisie, jamais en boucle.
+  let touche = false, perimee = false;
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(t => addEventListener(t, () => { touche = true; }, { capture: true, passive: true }));
+  const recharger = () => {
+    try { const d = Number(sessionStorage.getItem('ilo-maj')) || 0; if (Date.now() - d < 60000) return; sessionStorage.setItem('ilo-maj', Date.now()); } catch (e) { return; }
+    location.reload();
+  };
+  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+    const versions = html => [...html.matchAll(/(?:src|href)="([^"]+\?v=[^"]+)"/g)].map(m => m[1]);
+    const verifier = () => {
+      if (perimee) return;
+      fetch('./', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(html => {
+        const ici = new Set(versions(document.documentElement.outerHTML));
+        if (!versions(html).some(x => !ici.has(x))) return;
+        perimee = true;
+        if (!touche && performance.now() < 20000 && !/access_token|[?&#]code=/.test(location.href)) recharger();
+      }).catch(() => { /* hors connexion : on garde la page */ });
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', verifier);
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'page-a-jour') verifier(); });   // page d'accueil relue en ligne par le service worker
+    addEventListener('hashchange', () => { if (perimee) recharger(); });
+    let vu = Date.now();   // appli laissée ouverte plusieurs jours : on regarde s'il y a du nouveau en y revenant (une fois par heure au plus)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - vu > 36e5) { vu = Date.now(); navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } });
+  }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
       const envoyer = () => {
