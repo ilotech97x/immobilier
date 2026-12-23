@@ -333,7 +333,7 @@ const ONGLETS = on => `<nav class="onglets" aria-label="Kaz An Nou">${[['#/', '�
 function barreRecherche(p = {}) {
   const t = p.territoire ?? 'Martinique';
   return `<form class="recherche" id="fRech" role="search" aria-label="Rechercher un séjour">
-    <label><span>Où</span><span class="ou"><select name="territoire" aria-label="Territoire">${optsTerritoires(t, 'Tous les territoires')}</select><input name="commune" list="villesR" placeholder="Ville (facultatif)" value="${esc(p.commune || '')}" aria-label="Ville" autocomplete="off"></span>${listeVilles('villesR', t)}</label>
+    <label><span>Où</span><span class="ou"><select name="territoire" aria-label="Territoire">${optsTerritoires(t, 'Tous les territoires')}</select><input name="commune" list="villesR" placeholder="Ville" value="${esc(p.commune || '')}" aria-label="Ville" autocomplete="off"></span>${listeVilles('villesR', t)}</label>
     <label><span>Arrivée</span><input type="date" name="arrivee" min="${auj()}" value="${esc(p.arrivee || '')}"></label>
     <label><span>Départ</span><input type="date" name="depart" min="${auj()}" value="${esc(p.depart || '')}"></label>
     <label><span>Voyageurs</span><input type="number" name="voyageurs" min="1" max="40" inputmode="numeric" value="${esc(p.voyageurs || 2)}"></label>

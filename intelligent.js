@@ -243,7 +243,7 @@ const KazIntel = (() => {
   // ---------------------------------------------------------------- le champ (page de recherche et accueil)
   const formulaire = ctx => `<form class="intel intel-${ctx}" id="fIntel${ctx}" role="search" aria-label="Recherche en une phrase" autocomplete="off">
     <div class="intel-champ">${ico('explorer')}<input id="intelQ${ctx === 'rech' ? '' : 'A'}" name="q" type="search" role="combobox" aria-expanded="false" aria-controls="intelListe${ctx}" aria-autocomplete="list"
-      enterkeyhint="search" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Décrivez ce que vous cherchez" placeholder="${ctx === 'rech' ? 'Villa 6 personnes piscine au Diamant moins de 200 €' : 'Décrivez : villa 6 personnes piscine au Diamant, moins de 200 €'}">
+      enterkeyhint="search" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Décrivez ce que vous cherchez" placeholder="${ctx === 'rech' ? 'Villa 6 personnes piscine au Diamant moins de 200 €' : 'Villa, piscine, Diamant…'}">
       <button type="button" class="intel-eff" hidden aria-label="Effacer la phrase">${ico('fermer')}</button></div>
     <button class="btn btn-p intel-ok">Chercher</button>
     <ul class="intel-liste" id="intelListe${ctx}" role="listbox" aria-label="Suggestions" hidden></ul><p class="sr" id="intelEtat${ctx === 'rech' ? '' : 'A'}" role="status" aria-live="polite"></p></form>`;
